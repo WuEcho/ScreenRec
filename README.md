@@ -7,7 +7,7 @@
 <p align="center">macOS 原生录屏，同时录制系统内部声音与麦克风<br>无需虚拟声卡、驱动或第三方组件</p>
 
 <p align="center">
-  <a href="https://github.com/WuEcho/ScreenRec/releases/tag/v1.2.1"><img src="https://img.shields.io/badge/version-1.2.1-blue" alt="version"></a>
+  <a href="https://github.com/WuEcho/ScreenRec/releases/tag/v1.2.2"><img src="https://img.shields.io/badge/version-1.2.2-blue" alt="version"></a>
   <img src="https://img.shields.io/badge/macOS-13%2B-lightgrey" alt="macOS 13+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License"></a>
 </p>
@@ -17,6 +17,7 @@
 - 录制屏幕画面（H.264，含鼠标指针，保持原生分辨率）
 - 录制系统内部声音（AAC 48 kHz 立体声），无需虚拟声卡
 - 可选麦克风录音（独立 AAC 音轨，与系统音分轨）
+- **内置声学回声消除（AEC）**：以系统音数字信号为参考，自动消除外放时被麦克风二次采集的系统音，避免「一个声音响两次」；无需虚拟声卡或驱动（覆盖约 128ms 延迟，蓝牙耳机等延迟较大的设备建议用有线耳机或「仅系统音」）
 - 录音来源：`系统音 + 麦克风` / `仅系统音`（仅系统音不会请求麦克风权限）
 - 录制时长：手动 / 10 秒 / 30 秒 / 60 秒
 - 自定义保存目录，输出标准 `.mov`，可直接用 QuickTime 播放
@@ -34,7 +35,7 @@
 
 ## 下载安装
 
-**[下载 ScreenRec-1.2.1.dmg](https://github.com/WuEcho/ScreenRec/releases/download/v1.2.1/ScreenRec-1.2.1.dmg)**　·　[全部版本](https://github.com/WuEcho/ScreenRec/releases)
+**[下载 ScreenRec-1.2.2.dmg](https://github.com/WuEcho/ScreenRec/releases/download/v1.2.2/ScreenRec-1.2.2.dmg)**　·　[全部版本](https://github.com/WuEcho/ScreenRec/releases)
 
 1. 打开 DMG，把 `ScreenRec` 拖入 `Applications`
 2. 若已装过旧版，Finder 提示时选择「替换」
@@ -53,10 +54,19 @@
 ./make_dmg.sh     # 生成 ScreenRec-<版本>.dmg（带背景图的拖拽安装版式）
 ```
 
+AEC 离线回归测试（合成 75ms 声学回声路径，校验抑制量与双讲保真度）：
+
+```bash
+swiftc -O AECProcessor.swift aec_test.swift -o aec_test && ./aec_test
+```
+
+> 注意：重新编译/签名会改变 ad-hoc cdhash，若此前已授权过旧版，首次录制需重新授权屏幕与系统录音、麦克风权限。
+
 命令行录制：`./cli_record <秒数> <输出.mov> [mic|sys]`（默认 `mic`，`sys` 为仅系统音）。
 
 ## 版本记录
 
+- **1.2.2** — 新增 AEC 声学回声消除，解决外放系统音被麦克风二次采集导致的声音重复；修复全新 clone 首次构建缺少 Resources 目录
 - **1.2.1** — 修复静止画面停止录制后视频无法播放；未捕获画面时自动清理残缺文件
 - **1.2.0** — 新图标；新增「系统音 + 麦克风 / 仅系统音」选择；新增图形化安装器
 - **1.1.0** — 支持麦克风，系统音与麦克风分轨写入

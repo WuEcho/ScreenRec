@@ -49,7 +49,7 @@ final class RecorderModel: ObservableObject {
                 self?.isRecording = false
             }
             isRecording = true
-            status = captureMic ? "录制中 · 画面 + 系统音 + 麦克风" : "录制中 · 画面 + 系统音"
+            status = captureMic ? "录制中 · 画面 + 系统音 + 麦克风（回声消除）" : "录制中 · 画面 + 系统音"
         } catch {
             isRecording = false
             status = "启动失败：\(error.localizedDescription)"
@@ -176,7 +176,7 @@ struct ContentView: View {
                 }
             }
 
-            Text("系统音与麦克风分轨写入（可选仅录系统音），无需虚拟声卡或驱动。录制结束请点「停止录制」正常收尾。")
+            Text("系统音与麦克风分轨写入，内置声学回声消除（AEC）：外放时自动去除麦克风二次采集的系统音，避免声音重复。可选仅录系统音，无需虚拟声卡或驱动；录制结束请点「停止录制」正常收尾。")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }

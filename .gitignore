@@ -5,6 +5,9 @@ cli_record
 record_screen
 check_audio
 
+# 本地工作区记忆
+.workbuddy/
+
 # 系统
 .DS_Store
 *.swp

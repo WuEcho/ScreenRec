@@ -15,6 +15,7 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
     private var sysAudioInput: AVAssetWriterInput?
     private var micAudioInput: AVAssetWriterInput?
     private var audioEngine: AVAudioEngine?
+    private var aec: AECProcessor?
     private var startTime: CMTime?
     private var micFrames: Int64 = 0
     private var videoCount = 0
@@ -94,6 +95,7 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
         self.videoInput = vi
         self.sysAudioInput = sysAI
         self.micAudioInput = micAI
+        self.aec = captureMic ? AECProcessor() : nil
         self.startTime = nil
         self.micFrames = 0
         self.videoCount = 0
@@ -150,6 +152,8 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
         sysAudioInput = nil
         micAudioInput = nil
         audioEngine = nil
+        aec?.reset()
+        aec = nil
         micAvailable = false
         startTime = nil
         lastVideoBuffer = nil
@@ -188,8 +192,12 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
               let start = startTime else { return }
         let frames = Int(pcm.frameLength)
         guard frames > 0, let ch = pcm.floatChannelData else { return }
-        let left = ch[0]
-        let right = pcm.format.channelCount > 1 ? ch[1] : ch[0]
+        let rawLeft = ch[0]
+        let rawRight = pcm.format.channelCount > 1 ? ch[1] : ch[0]
+        // 用系统音参考消除麦克风采集到的外放回声
+        let cleaned = aec?.processMic(left: rawLeft, right: rawRight, frames: frames)
+        let left = (cleaned?.left.count == frames) ? cleaned!.left : nil
+        let right = (cleaned?.right.count == frames) ? cleaned!.right : nil
 
         var asbd = AudioStreamBasicDescription(
             mSampleRate: 48000,
@@ -210,7 +218,10 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
                                                  blockBufferOut: &block) == noErr, let block = block else { return }
         let data = UnsafeMutableRawPointer.allocate(byteCount: byteCount, alignment: 4)
         let f = data.assumingMemoryBound(to: Float.self)
-        for i in 0..<frames { f[i*2] = left[i]; f[i*2+1] = right[i] }
+        for i in 0..<frames {
+            f[i*2] = left?[i] ?? rawLeft[i]
+            f[i*2+1] = right?[i] ?? rawRight[i]
+        }
         let r = CMBlockBufferReplaceDataBytes(with: data, blockBuffer: block,
                                               offsetIntoDestination: 0, dataLength: byteCount)
         data.deallocate()
@@ -279,8 +290,60 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
                 startTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
                 w.startSession(atSourceTime: startTime!)
             }
+            // 系统音数字信号作为 AEC 参考；系统音轨本身保持原始写入
+            if let aec = aec, let ref = floatStereo(from: sampleBuffer) {
+                aec.pushReference(left: ref.left, right: ref.right)
+            }
             if let ai = sysAudioInput, ai.isReadyForMoreMediaData, ai.append(sampleBuffer) { sysAudioCount += 1 }
         }
+    }
+
+    // 将 SCK 系统音 CMSampleBuffer 统一转为 48kHz 双声道非交错 Float32
+    private func floatStereo(from sb: CMSampleBuffer) -> (left: [Float], right: [Float])? {
+        guard let fmt = CMSampleBufferGetFormatDescription(sb),
+              let asbdPtr = CMAudioFormatDescriptionGetStreamBasicDescription(fmt) else { return nil }
+        let asbd = asbdPtr.pointee
+        guard asbd.mSampleRate == 48000, asbd.mChannelsPerFrame == 2,
+              asbd.mFormatID == kAudioFormatLinearPCM else { return nil }
+        let frames = CMSampleBufferGetNumSamples(sb)
+        guard frames > 0, let block = CMSampleBufferGetDataBuffer(sb) else { return nil }
+        var ptr: UnsafeMutablePointer<CChar>?
+        var total = 0
+        guard CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: nil,
+                                          totalLengthOut: &total, dataPointerOut: &ptr) == noErr,
+              let p = ptr else { return nil }
+        let isFloat = (asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0
+        let isInt = (asbd.mFormatFlags & kAudioFormatFlagIsSignedInteger) != 0
+        let bps = Int(asbd.mBitsPerChannel / 8)
+        guard (isFloat && bps == 4) || (isInt && (bps == 2 || bps == 4)) else { return nil }
+        let nonInterleaved = (asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0
+        guard total >= frames * bps * 2 else { return nil }
+        var left = [Float](repeating: 0, count: frames)
+        var right = [Float](repeating: 0, count: frames)
+        let raw = UnsafeRawPointer(p)
+        let li = 0
+        let ri = nonInterleaved ? frames : 1
+        let step = nonInterleaved ? 1 : 2
+        if isFloat {
+            raw.withMemoryRebound(to: Float.self, capacity: frames * 2) { f in
+                for i in 0..<frames { left[i] = f[li + i * step]; right[i] = f[ri + i * step] }
+            }
+        } else if bps == 2 {
+            raw.withMemoryRebound(to: Int16.self, capacity: frames * 2) { s in
+                for i in 0..<frames {
+                    left[i] = Float(s[li + i * step]) / 32768
+                    right[i] = Float(s[ri + i * step]) / 32768
+                }
+            }
+        } else {
+            raw.withMemoryRebound(to: Int32.self, capacity: frames * 2) { s in
+                for i in 0..<frames {
+                    left[i] = Float(s[li + i * step]) / 2147483648
+                    right[i] = Float(s[ri + i * step]) / 2147483648
+                }
+            }
+        }
+        return (left, right)
     }
 
     nonisolated func stream(_ stream: SCStream, didStopWithError error: Error) {

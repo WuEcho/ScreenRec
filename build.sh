@@ -3,16 +3,16 @@ set -e
 cd "$(dirname "$0")"
 APP=ScreenRec.app
 INSTALLER="Install ScreenRec.app"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # SKIP_GUI_BUILD=1 时复用现有已授权的 ScreenRec.app，仅重建安装器（授权无缝保留）
 if [[ "${SKIP_GUI_BUILD:-0}" != "1" ]]; then
   # 从 base64 还原图标（仓库仅存文本，放在 App 包外避免被 codesign 封入资源清单）
   base64 -D -i AppIcon.icns.b64 -o "$APP/Contents/Resources/AppIcon.icns"
 
-  # GUI App（CaptureEngine + ScreenRec）
-  swiftc -parse-as-library CaptureEngine.swift ScreenRec.swift -o "$APP/Contents/MacOS/ScreenRec"
+  # GUI App（CaptureEngine + AECProcessor + ScreenRec）
+  swiftc -O -parse-as-library CaptureEngine.swift AECProcessor.swift ScreenRec.swift -o "$APP/Contents/MacOS/ScreenRec"
   # 命令行录制工具（复用同一 CaptureEngine）
-  swiftc CaptureEngine.swift cli_record.swift -o cli_record
+  swiftc -O CaptureEngine.swift AECProcessor.swift cli_record.swift -o cli_record
   swiftc record_screen.swift -o record_screen
   swiftc check_audio.swift -o check_audio
 
