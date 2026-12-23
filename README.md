@@ -20,7 +20,7 @@ macOS 原生录屏 + 系统内部声音 + 麦克风（ScreenCaptureKit + AVAudio
 - **图形化安装器**：双击 `Install ScreenRec.app`。若「应用程序」中已有 ScreenRec，会弹出提示，点「替换」即删除旧版并安装新版；安装完成后可一键打开。
 - **命令行**：`./install.sh`（交互确认 y/N）或 `./install.sh -y`（自动替换）。
 - 安装位置：`/Applications/ScreenRec.app`。替换时会先退出运行中的旧版，桌面录屏文件不受影响。
-- 制作 DMG：`./make_dmg.sh`（用已签名的 ScreenRec.app 打包，不重编译、cdhash 不变，生成在工作区根目录 `ScreenRec-<版本>.dmg`）。
+- 制作 DMG：`./make_dmg.sh`（用已签名的 ScreenRec.app 打包，不重编译、cdhash 不变，生成在工作区根目录 `ScreenRec-<版本>.dmg`）。DMG 带自绘背景图与拖拽版式（`dmg/background*.png` + `dmg_settings.py`），由 dmgbuild 直接写入 `.DS_Store` 布局，不依赖 Finder 自动化权限；首次运行会在 `~/.screenrec-dmg-venv` 自动安装 dmgbuild。
 
 ## 使用
 - GUI：选择「录音来源」（系统音 + 麦克风 / 仅系统音）和录制时长（手动 / 10 / 30 / 60 秒），可选保存目录，点「开始录制 / 停止录制」
@@ -36,7 +36,8 @@ macOS 原生录屏 + 系统内部声音 + 麦克风（ScreenCaptureKit + AVAudio
 - `check_audio.swift` — 音轨能量检测
 - `InstallScreenRec.swift` — 图形化安装器源码（检测已有安装、替换确认、删除旧版装新版）
 - `install.sh` — 命令行安装脚本（同样的检测/确认/替换流程）
-- `make_dmg.sh` — 制作标准 DMG 安装包（App + Applications 快捷方式 + 卷图标）
+- `make_dmg.sh` — 制作标准 DMG 安装包（背景图 + 拖拽版式 + 卷图标）
+- `dmg_settings.py` / `dmg/` — DMG 版式配置与背景图（1x/2x）
 - `AppIcon.icns.b64` — 图标资源（base64），构建时还原
 - `Install ScreenRec.app/Contents/Info.plist` — 安装器配置
 - `ScreenRec.app/Contents/Info.plist` — 主 App 配置与版本号
