@@ -9,6 +9,7 @@
 <p align="center">
   <a href="https://github.com/WuEcho/ScreenRec/releases/tag/v1.2.1"><img src="https://img.shields.io/badge/version-1.2.1-blue" alt="version"></a>
   <img src="https://img.shields.io/badge/macOS-13%2B-lightgrey" alt="macOS 13+">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License"></a>
 </p>
 
 ## 功能
@@ -61,8 +62,8 @@
 - **1.1.0** — 支持麦克风，系统音与麦克风分轨写入
 - **1.0.0** — 屏幕 + 系统内部声音录制
 
-## 版权声明
+## 许可证
 
-Copyright © 2026 WuEcho. All rights reserved.
+本项目基于 [MIT License](LICENSE) 开源。
 
-本项目（含源代码、应用图标及文档）版权归 WuEcho 所有。未经书面许可，不得用于商业用途或二次分发；仅供个人学习与非商业使用。
+Copyright © 2026 WuEcho
