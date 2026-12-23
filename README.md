@@ -16,9 +16,11 @@ macOS 原生录屏 + 系统内部声音 + 麦克风（ScreenCaptureKit + AVAudio
 - 图标以 `AppIcon.icns.b64` 存放在仓库根目录，构建时还原到 `ScreenRec.app/Contents/Resources/AppIcon.icns`
 
 ## 安装
-- **图形化**：双击 `Install ScreenRec.app`。若「应用程序」中已有 ScreenRec，会弹出提示，点「替换」即删除旧版并安装新版；安装完成后可一键打开。
+- **DMG 安装包（推荐）**：打开 `ScreenRec-1.2.1.dmg`，把 `ScreenRec` 拖进 `Applications` 文件夹即可。若已装过旧版，在 Finder 中选择「替换」。
+- **图形化安装器**：双击 `Install ScreenRec.app`。若「应用程序」中已有 ScreenRec，会弹出提示，点「替换」即删除旧版并安装新版；安装完成后可一键打开。
 - **命令行**：`./install.sh`（交互确认 y/N）或 `./install.sh -y`（自动替换）。
 - 安装位置：`/Applications/ScreenRec.app`。替换时会先退出运行中的旧版，桌面录屏文件不受影响。
+- 制作 DMG：`./make_dmg.sh`（用已签名的 ScreenRec.app 打包，不重编译、cdhash 不变，生成在工作区根目录 `ScreenRec-<版本>.dmg`）。
 
 ## 使用
 - GUI：选择「录音来源」（系统音 + 麦克风 / 仅系统音）和录制时长（手动 / 10 / 30 / 60 秒），可选保存目录，点「开始录制 / 停止录制」
@@ -34,6 +36,7 @@ macOS 原生录屏 + 系统内部声音 + 麦克风（ScreenCaptureKit + AVAudio
 - `check_audio.swift` — 音轨能量检测
 - `InstallScreenRec.swift` — 图形化安装器源码（检测已有安装、替换确认、删除旧版装新版）
 - `install.sh` — 命令行安装脚本（同样的检测/确认/替换流程）
+- `make_dmg.sh` — 制作标准 DMG 安装包（App + Applications 快捷方式 + 卷图标）
 - `AppIcon.icns.b64` — 图标资源（base64），构建时还原
 - `Install ScreenRec.app/Contents/Info.plist` — 安装器配置
 - `ScreenRec.app/Contents/Info.plist` — 主 App 配置与版本号
