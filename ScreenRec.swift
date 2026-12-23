@@ -39,10 +39,36 @@ final class RecorderModel: ObservableObject {
             if let info, UpdateChecker.isNewer(info.version, than: UpdateChecker.currentVersion) {
                 self.updateInfo = info
                 self.updateMessage = nil
+                // 手动检查总是弹窗；启动静默检查每个版本只主动提示一次
+                if !silent {
+                    self.presentUpdateAlert(info)
+                } else if !UpdateChecker.hasNotified(info.version) {
+                    UpdateChecker.markNotified(info.version)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                        self?.presentUpdateAlert(info)
+                    }
+                }
             } else {
                 self.updateInfo = nil
                 self.updateMessage = silent ? nil : (info == nil ? "检查更新失败，请稍后重试" : "已是最新版本")
             }
+        }
+    }
+
+    /// 系统原生弹窗：展示新版本号与更新内容，可直接前往下载
+    func presentUpdateAlert(_ info: UpdateInfo) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "发现新版本 v\(info.version)"
+        let notes = info.notes.isEmpty
+            ? "暂无更新说明，可前往 Release 页面查看。"
+            : String(info.notes.prefix(1500))
+        alert.informativeText = "当前版本 v\(UpdateChecker.currentVersion)\n\n更新内容：\n\(notes)"
+        alert.addButton(withTitle: "立即下载")
+        alert.addButton(withTitle: "稍后再说")
+        if alert.runModal() == .alertFirstButtonReturn {
+            openUpdate(info)
         }
     }
 

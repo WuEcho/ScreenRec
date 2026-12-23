@@ -7,7 +7,7 @@
 <p align="center">macOS 原生录屏，同时录制系统内部声音与麦克风<br>无需虚拟声卡、驱动或第三方组件</p>
 
 <p align="center">
-  <a href="https://github.com/WuEcho/ScreenRec/releases/tag/v1.2.3"><img src="https://img.shields.io/badge/version-1.2.3-blue" alt="version"></a>
+  <a href="https://github.com/WuEcho/ScreenRec/releases/tag/v1.2.4"><img src="https://img.shields.io/badge/version-1.2.4-blue" alt="version"></a>
   <img src="https://img.shields.io/badge/macOS-13%2B-lightgrey" alt="macOS 13+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License"></a>
 </p>
@@ -21,7 +21,7 @@
 - 录音来源：`系统音 + 麦克风` / `仅系统音`（仅系统音不会请求麦克风权限）
 - 录制时长：手动 / 10 秒 / 30 秒 / 60 秒
 - 自定义保存目录，输出标准 `.mov`，可直接用 QuickTime 播放
-- **应用内检查更新**：启动时静默检查（每 24 小时最多一次），发现新版本显示下载横幅；也可点窗口底部「检查更新」手动查询，一键打开新版 DMG
+- **应用内检查更新**：启动时静默检查（每 24 小时最多一次），发现新版本自动**弹窗**展示新版本号与更新内容（取自 Release 说明），可一键下载；同一版本只主动提醒一次，窗口顶部同时保留下载横幅；也可点底部「检查更新」手动查询
 
 ## 支持情况
 
@@ -36,7 +36,7 @@
 
 ## 下载安装
 
-**[下载 ScreenRec-1.2.3.dmg](https://github.com/WuEcho/ScreenRec/releases/download/v1.2.3/ScreenRec-1.2.3.dmg)**　·　[全部版本](https://github.com/WuEcho/ScreenRec/releases)
+**[下载 ScreenRec-1.2.4.dmg](https://github.com/WuEcho/ScreenRec/releases/download/v1.2.4/ScreenRec-1.2.4.dmg)**　·　[全部版本](https://github.com/WuEcho/ScreenRec/releases)
 
 1. 打开 DMG，把 `ScreenRec` 拖入 `Applications`
 2. 若已装过旧版，Finder 提示时选择「替换」
@@ -45,7 +45,7 @@
 
 ### 更新
 
-应用窗口底部会显示当前版本号与「检查更新」按钮；发现新版本时顶部出现下载横幅，点击即打开新版 DMG，拖入 `Applications` 覆盖旧版即可（已授权的旧版可能需重新授权屏幕录制/麦克风）。应用每次启动也会在后台静默检查一次（每 24 小时最多一次，失败不打扰）。
+应用窗口底部会显示当前版本号与「检查更新」按钮；发现新版本时弹出系统提示框，展示新版本号与更新内容（取自 GitHub Release 说明），可选择「立即下载」或「稍后再说」，窗口顶部同时显示下载横幅。应用每次启动也会在后台静默检查一次（每 24 小时最多一次，失败不打扰），同一版本只自动弹窗提醒一次。下载 DMG 后拖入 `Applications` 覆盖旧版即可（已授权的旧版可能需重新授权屏幕录制/麦克风）。
 
 ## 首次使用
 
@@ -71,6 +71,7 @@ swiftc -O AECProcessor.swift aec_test.swift -o aec_test && ./aec_test
 
 ## 版本记录
 
+- **1.2.4** — 发现新版本时弹窗提醒，展示版本号与 Release 更新内容（立即下载 / 稍后再说）；同一版本只自动提醒一次
 - **1.2.3** — 新增应用内检查更新（启动静默检查 + 手动检查 + 新版下载横幅），基于 GitHub Releases API
 - **1.2.2** — 新增 AEC 声学回声消除，解决外放系统音被麦克风二次采集导致的声音重复；修复全新 clone 首次构建缺少 Resources 目录
 - **1.2.1** — 修复静止画面停止录制后视频无法播放；未捕获画面时自动清理残缺文件

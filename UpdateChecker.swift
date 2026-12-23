@@ -1,21 +1,51 @@
 import Foundation
 
 struct UpdateInfo {
-    let version: String       // 去掉 v 前缀，如 "1.2.3"
-    let tag: String           // 原始 tag，如 "v1.2.3"
+    let version: String       // 去掉 v 前缀，如 "1.2.4"
+    let tag: String           // 原始 tag，如 "v1.2.4"
     let releaseURL: URL       // Release 页面
     let downloadURL: URL?     // .dmg 资产地址
+    let notes: String         // Release 更新说明（已转纯文本）
 }
 
 /// 轻量更新检查：请求 GitHub Releases 最新正式版，与当前 Bundle 版本比较。
-/// 不引入 Sparkle 等第三方依赖，仅做「提醒 + 打开下载」，安装仍走 DMG 拖拽覆盖。
+/// 不引入 Sparkle 等第三方依赖，仅做「弹窗/横幅提醒 + 打开下载」，安装仍走 DMG 拖拽覆盖。
 enum UpdateChecker {
     static let repo = "WuEcho/ScreenRec"
     private static let lastCheckKey = "lastUpdateCheckAt"
+    private static let notifiedVersionKey = "notifiedUpdateVersion"
     private static let checkInterval: TimeInterval = 24 * 3600
 
     static var currentVersion: String {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.0.0"
+    }
+
+    /// 该版本是否已主动弹窗提醒过（同一版本只打扰一次）
+    static func hasNotified(_ version: String) -> Bool {
+        UserDefaults.standard.string(forKey: notifiedVersionKey) == stripV(version)
+    }
+
+    static func markNotified(_ version: String) {
+        UserDefaults.standard.set(stripV(version), forKey: notifiedVersionKey)
+    }
+
+    /// 把 Release 的 Markdown 粗略转为纯文本，适配弹窗展示
+    static func plainText(_ md: String) -> String {
+        var s = md.replacingOccurrences(of: "\r\n", with: "\n")
+        s = s.replacingOccurrences(of: "**", with: "")
+        s = s.replacingOccurrences(of: "__", with: "")
+        s = s.replacingOccurrences(of: "`", with: "")
+        let cleaned = s.components(separatedBy: "\n").map { raw -> String in
+            var l = raw
+            while l.hasPrefix("#") { l.removeFirst() }
+            if l.hasPrefix(" ") { l.removeFirst() }
+            return l
+        }.joined(separator: "\n")
+        var collapsed = cleaned
+        while collapsed.contains("\n\n\n") {
+            collapsed = collapsed.replacingOccurrences(of: "\n\n\n", with: "\n\n")
+        }
+        return collapsed.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     static func stripV(_ s: String) -> String {
@@ -82,7 +112,8 @@ enum UpdateChecker {
                 version: stripV(tag),
                 tag: tag,
                 releaseURL: html ?? URL(string: "https://github.com/\(repo)/releases")!,
-                downloadURL: dmg
+                downloadURL: dmg,
+                notes: plainText((obj["body"] as? String) ?? "")
             )
             DispatchQueue.main.async { completion(info) }
         }.resume()
