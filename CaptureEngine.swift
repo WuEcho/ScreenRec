@@ -1,0 +1,234 @@
+import Foundation
+import AppKit
+import ScreenCaptureKit
+import AVFoundation
+import CoreMedia
+
+// 屏幕 + 系统音 + 麦克风 录制引擎
+// 三轨：H.264 视频、AAC 系统音（原生 buffer）、AAC 麦克风（独立音轨）
+// 避免手工 PCM 混音与跨时间基准对齐，兼容单声道麦克风。
+final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
+    private let lock = NSLock()
+    private var stream: SCStream?
+    private var writer: AVAssetWriter?
+    private var videoInput: AVAssetWriterInput?
+    private var sysAudioInput: AVAssetWriterInput?
+    private var micAudioInput: AVAssetWriterInput?
+    private var audioEngine: AVAudioEngine?
+    private var startTime: CMTime?
+    private var micFrames: Int64 = 0
+    private var videoCount = 0
+    private var sysAudioCount = 0
+    private var micAudioCount = 0
+    private var micAvailable = false
+    private var onInterrupt: ((String) -> Void)?
+
+    // 麦克风 tap 统一为 48kHz 2ch 非交错 Float32；单声道硬件由 AVAudioEngine 自动上混
+    private let micFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48000,
+                                          channels: 2, interleaved: false)!
+
+    func start(duration: TimeInterval?, to url: URL, onInterrupt: @escaping (String) -> Void) async throws {
+        self.onInterrupt = onInterrupt
+        let content = try await SCShareableContent.current
+        guard let display = content.displays.first else {
+            throw NSError(domain: "ScreenRec", code: 1, userInfo: [NSLocalizedDescriptionKey: "未找到显示器"])
+        }
+        let scale = Int(NSScreen.main?.backingScaleFactor ?? 2.0)
+        let width = Int(display.width) * scale
+        let height = Int(display.height) * scale
+
+        let cfg = SCStreamConfiguration()
+        cfg.width = width
+        cfg.height = height
+        cfg.pixelFormat = kCVPixelFormatType_32BGRA
+        cfg.capturesAudio = true
+        cfg.sampleRate = 48000
+        cfg.channelCount = 2
+        cfg.showsCursor = true
+
+        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let st = SCStream(filter: filter, configuration: cfg, delegate: nil)
+
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if FileManager.default.fileExists(atPath: url.path) {
+            try FileManager.default.removeItem(at: url)
+        }
+
+        let w = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let vi = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: width,
+            AVVideoHeightKey: height,
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 8_000_000]
+        ])
+        vi.expectsMediaDataInRealTime = true
+        guard w.canAdd(vi) else { throw NSError(domain: "ScreenRec", code: 2) }
+        w.add(vi)
+
+        let aac: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: 48000,
+            AVNumberOfChannelsKey: 2,
+            AVEncoderBitRateKey: 128000
+        ]
+        let sysAI = AVAssetWriterInput(mediaType: .audio, outputSettings: aac)
+        sysAI.expectsMediaDataInRealTime = true
+        guard w.canAdd(sysAI) else { throw NSError(domain: "ScreenRec", code: 3) }
+        w.add(sysAI)
+
+        let micAI = AVAssetWriterInput(mediaType: .audio, outputSettings: aac)
+        micAI.expectsMediaDataInRealTime = true
+        guard w.canAdd(micAI) else { throw NSError(domain: "ScreenRec", code: 4) }
+        w.add(micAI)
+
+        lock.lock()
+        self.stream = st
+        self.writer = w
+        self.videoInput = vi
+        self.sysAudioInput = sysAI
+        self.micAudioInput = micAI
+        self.startTime = nil
+        self.micFrames = 0
+        self.videoCount = 0
+        self.sysAudioCount = 0
+        self.micAudioCount = 0
+        self.micAvailable = false
+        lock.unlock()
+
+        try st.addStreamOutput(self, type: .screen, sampleHandlerQueue: .global(qos: .userInteractive))
+        try st.addStreamOutput(self, type: .audio, sampleHandlerQueue: .global(qos: .userInteractive))
+        try await st.startCapture()
+        w.startWriting()
+
+        // 麦克风采集（失败则降级为仅系统音）
+        let engine = AVAudioEngine()
+        let input = engine.inputNode
+        input.installTap(onBus: 0, bufferSize: 4096, format: micFormat) { [weak self] pcm, _ in
+            self?.handleMic(pcm)
+        }
+        do {
+            engine.prepare()
+            try engine.start()
+            lock.lock(); self.audioEngine = engine; self.micAvailable = true; lock.unlock()
+        } catch {
+            input.removeTap(onBus: 0)
+            fputs("MIC_UNAVAILABLE: \(error)\n", stderr)
+        }
+
+        if let duration = duration {
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
+                if !Task.isCancelled { _ = await self?.stop() }
+            }
+        }
+    }
+
+    func stop() async -> (url: URL?, video: Int, sysAudio: Int, micAudio: Int, error: String?) {
+        lock.lock()
+        let st = stream
+        let w = writer
+        let vi = videoInput
+        let sysAI = sysAudioInput
+        let micAI = micAudioInput
+        let eng = audioEngine
+        let vCount = videoCount
+        let sCount = sysAudioCount
+        let mCount = micAudioCount
+        stream = nil
+        writer = nil
+        videoInput = nil
+        sysAudioInput = nil
+        micAudioInput = nil
+        audioEngine = nil
+        micAvailable = false
+        startTime = nil
+        lock.unlock()
+
+        eng?.inputNode.removeTap(onBus: 0)
+        eng?.stop()
+        do { try await st?.stopCapture() } catch {}
+        vi?.markAsFinished()
+        sysAI?.markAsFinished()
+        micAI?.markAsFinished()
+        if let w = w {
+            await withCheckedContinuation { cont in w.finishWriting { cont.resume() } }
+            if w.status == .completed {
+                return (w.outputURL, vCount, sCount, mCount, nil)
+            }
+            return (nil, vCount, sCount, mCount, w.error?.localizedDescription ?? "未知错误")
+        }
+        return (nil, vCount, sCount, mCount, "无写入器")
+    }
+
+    // 麦克风 PCM → 交错 Float32 CMSampleBuffer，PTS 按帧累加并对齐到视频起点
+    private func handleMic(_ pcm: AVAudioPCMBuffer) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let w = writer, w.status == .writing,
+              let ai = micAudioInput, ai.isReadyForMoreMediaData,
+              let start = startTime else { return }
+        let frames = Int(pcm.frameLength)
+        guard frames > 0, let ch = pcm.floatChannelData else { return }
+        let left = ch[0]
+        let right = pcm.format.channelCount > 1 ? ch[1] : ch[0]
+
+        var asbd = AudioStreamBasicDescription(
+            mSampleRate: 48000,
+            mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+            mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8,
+            mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
+        var fmt: CMAudioFormatDescription?
+        guard CMAudioFormatDescriptionCreate(allocator: nil, asbd: &asbd, layoutSize: 0, layout: nil,
+                                             magicCookieSize: 0, magicCookie: nil, extensions: nil,
+                                             formatDescriptionOut: &fmt) == noErr, let fmt = fmt else { return }
+
+        let byteCount = frames * 8
+        var block: CMBlockBuffer?
+        guard CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: byteCount,
+                                                 blockAllocator: kCFAllocatorDefault, customBlockSource: nil,
+                                                 offsetToData: 0, dataLength: byteCount, flags: 0,
+                                                 blockBufferOut: &block) == noErr, let block = block else { return }
+        let data = UnsafeMutableRawPointer.allocate(byteCount: byteCount, alignment: 4)
+        let f = data.assumingMemoryBound(to: Float.self)
+        for i in 0..<frames { f[i*2] = left[i]; f[i*2+1] = right[i] }
+        let r = CMBlockBufferReplaceDataBytes(with: data, blockBuffer: block,
+                                              offsetIntoDestination: 0, dataLength: byteCount)
+        data.deallocate()
+        guard r == noErr else { return }
+
+        let pts = CMTimeAdd(start, CMTime(value: micFrames, timescale: 48000))
+        micFrames += Int64(frames)
+        var timing = CMSampleTimingInfo(
+            duration: CMTime(value: Int64(frames), timescale: 48000),
+            presentationTimeStamp: pts, decodeTimeStamp: .invalid)
+        var sb: CMSampleBuffer?
+        guard CMSampleBufferCreate(allocator: nil, dataBuffer: block, dataReady: true,
+                                   makeDataReadyCallback: nil, refcon: nil, formatDescription: fmt,
+                                   sampleCount: CMItemCount(frames), sampleTimingEntryCount: 1,
+                                   sampleTimingArray: &timing, sampleSizeEntryCount: 0,
+                                   sampleSizeArray: nil, sampleBufferOut: &sb) == noErr, let sb = sb else { return }
+        if ai.append(sb) { micAudioCount += 1 }
+    }
+
+    nonisolated func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
+                            of type: SCStreamOutputType) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let w = writer, w.status == .writing else { return }
+        if startTime == nil {
+            startTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+            w.startSession(atSourceTime: startTime!)
+        }
+        if type == .screen {
+            if let vi = videoInput, vi.isReadyForMoreMediaData, vi.append(sampleBuffer) { videoCount += 1 }
+        } else if type == .audio {
+            if let ai = sysAudioInput, ai.isReadyForMoreMediaData, ai.append(sampleBuffer) { sysAudioCount += 1 }
+        }
+    }
+
+    nonisolated func stream(_ stream: SCStream, didStopWithError error: Error) {
+        let cb = onInterrupt
+        DispatchQueue.main.async { cb?(error.localizedDescription) }
+    }
+}

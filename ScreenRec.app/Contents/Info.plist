@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>ScreenRec</string>
+    <key>CFBundleDisplayName</key><string>ScreenRec</string>
+    <key>CFBundleIdentifier</key><string>com.workbuddy.screenrec6</string>
+    <key>CFBundleExecutable</key><string>ScreenRec</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>1.1.0</string>
+    <key>CFBundleVersion</key><string>2</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSScreenCaptureUsageDescription</key><string>ScreenRec 需要录制屏幕画面与系统内部声音。</string>
+    <key>NSMicrophoneUsageDescription</key><string>ScreenRec 需要访问麦克风以同时录制人声。</string>
+</dict>
+</plist>

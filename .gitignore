@@ -1,0 +1,10 @@
+# 编译产物
+ScreenRec.app/Contents/MacOS/ScreenRec
+ScreenRec.app/Contents/_CodeSignature/
+cli_record
+record_screen
+check_audio
+
+# 系统
+.DS_Store
+*.swp
