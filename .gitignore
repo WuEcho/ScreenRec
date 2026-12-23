@@ -11,3 +11,9 @@ check_audio
 
 # 构建时由 AppIcon.icns.b64 还原
 ScreenRec.app/Contents/Resources/AppIcon.icns
+
+# 安装器构建产物
+Install ScreenRec.app/Contents/MacOS/Install ScreenRec
+Install ScreenRec.app/Contents/_CodeSignature/
+Install ScreenRec.app/Contents/Resources/AppIcon.icns
+Install ScreenRec.app/Contents/Resources/ScreenRec.app
