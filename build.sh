@@ -10,7 +10,7 @@ if [[ "${SKIP_GUI_BUILD:-0}" != "1" ]]; then
   base64 -D -i AppIcon.icns.b64 -o "$APP/Contents/Resources/AppIcon.icns"
 
   # GUI App（CaptureEngine + AECProcessor + ScreenRec）
-  swiftc -O -parse-as-library CaptureEngine.swift AECProcessor.swift ScreenRec.swift -o "$APP/Contents/MacOS/ScreenRec"
+  swiftc -O -parse-as-library CaptureEngine.swift AECProcessor.swift UpdateChecker.swift ScreenRec.swift -o "$APP/Contents/MacOS/ScreenRec"
   # 命令行录制工具（复用同一 CaptureEngine）
   swiftc -O CaptureEngine.swift AECProcessor.swift cli_record.swift -o cli_record
   swiftc record_screen.swift -o record_screen

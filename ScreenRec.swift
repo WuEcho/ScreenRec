@@ -13,6 +13,9 @@ final class RecorderModel: ObservableObject {
         didSet { UserDefaults.standard.set(captureMic, forKey: "captureMic") }
     }
     @Published var saveDir: URL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first!
+    @Published var updateInfo: UpdateInfo?
+    @Published var updateMessage: String?
+    @Published var checkingUpdate = false
 
     private let engine = CaptureEngine()
     private let durations: [TimeInterval?] = [nil, 10, 30, 60]
@@ -20,6 +23,31 @@ final class RecorderModel: ObservableObject {
 
     init() {
         status = captureMic ? "就绪 · 系统音 + 麦克风" : "就绪 · 仅系统音"
+        if UpdateChecker.shouldCheckOnLaunch() {
+            checkForUpdates(silent: true)
+        }
+    }
+
+    func checkForUpdates(silent: Bool = false) {
+        guard !checkingUpdate else { return }
+        checkingUpdate = true
+        if !silent { updateMessage = "正在检查更新…" }
+        UpdateChecker.check { [weak self] info in
+            guard let self = self else { return }
+            self.checkingUpdate = false
+            UpdateChecker.markChecked()
+            if let info, UpdateChecker.isNewer(info.version, than: UpdateChecker.currentVersion) {
+                self.updateInfo = info
+                self.updateMessage = nil
+            } else {
+                self.updateInfo = nil
+                self.updateMessage = silent ? nil : (info == nil ? "检查更新失败，请稍后重试" : "已是最新版本")
+            }
+        }
+    }
+
+    func openUpdate(_ info: UpdateInfo) {
+        NSWorkspace.shared.open(info.downloadURL ?? info.releaseURL)
     }
 
     func chooseSaveDirectory() {
@@ -176,6 +204,43 @@ struct ContentView: View {
                 }
             }
 
+            if let info = model.updateInfo {
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .foregroundStyle(.blue)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("发现新版本 v\(info.version)").font(.caption).fontWeight(.semibold)
+                        Text("当前 v\(UpdateChecker.currentVersion)，点击下载 DMG 覆盖安装")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("下载") { model.openUpdate(info) }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                }
+                .padding(10)
+                .background(Color.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            }
+
+            HStack(spacing: 8) {
+                Text("v\(UpdateChecker.currentVersion)")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                if let msg = model.updateMessage {
+                    Text("· \(msg)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(model.checkingUpdate ? "检查中…" : "检查更新") {
+                    model.checkForUpdates()
+                }
+                .font(.caption2)
+                .buttonStyle(.link)
+                .disabled(model.checkingUpdate)
+            }
+
             Text("系统音与麦克风分轨写入，内置声学回声消除（AEC）：外放时自动去除麦克风二次采集的系统音，避免声音重复。可选仅录系统音，无需虚拟声卡或驱动；录制结束请点「停止录制」正常收尾。")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
@@ -193,6 +258,6 @@ struct ScreenRecApp: App {
             ContentView()
         }
         .windowResizability(.contentSize)
-        .defaultSize(width: 340, height: 460)
+        .defaultSize(width: 340, height: 520)
     }
 }
