@@ -3,6 +3,8 @@ set -e
 cd "$(dirname "$0")"
 APP=ScreenRec.app
 mkdir -p "$APP/Contents/MacOS"
+# 从 base64 还原图标（仓库仅存文本）
+base64 -D -i "$APP/Contents/Resources/AppIcon.icns.b64" -o "$APP/Contents/Resources/AppIcon.icns"
 
 # GUI App（CaptureEngine + ScreenRec）
 swiftc -parse-as-library CaptureEngine.swift ScreenRec.swift -o "$APP/Contents/MacOS/ScreenRec"

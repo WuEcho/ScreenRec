@@ -8,3 +8,6 @@ check_audio
 # 系统
 .DS_Store
 *.swp
+
+# 构建时由 AppIcon.icns.b64 还原
+ScreenRec.app/Contents/Resources/AppIcon.icns
