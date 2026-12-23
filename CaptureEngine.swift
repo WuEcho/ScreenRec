@@ -21,6 +21,7 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
     private var sysAudioCount = 0
     private var micAudioCount = 0
     private var micAvailable = false
+    private var lastVideoBuffer: CMSampleBuffer?
     private var onInterrupt: ((String) -> Void)?
 
     // 麦克风 tap 统一为 48kHz 2ch 非交错 Float32；单声道硬件由 AVAudioEngine 自动上混
@@ -99,6 +100,7 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
         self.sysAudioCount = 0
         self.micAudioCount = 0
         self.micAvailable = false
+        self.lastVideoBuffer = nil
         lock.unlock()
 
         try st.addStreamOutput(self, type: .screen, sampleHandlerQueue: .global(qos: .userInteractive))
@@ -150,11 +152,18 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
         audioEngine = nil
         micAvailable = false
         startTime = nil
+        lastVideoBuffer = nil
         lock.unlock()
 
         eng?.inputNode.removeTap(onBus: 0)
         eng?.stop()
         do { try await st?.stopCapture() } catch {}
+        // 录制过短、未捕获到任何完整画面：取消并删除残缺文件，避免留下无法播放的半截 .mov
+        if let w = w, vCount == 0 {
+            w.cancelWriting()
+            try? FileManager.default.removeItem(at: w.outputURL)
+            return (nil, 0, sCount, mCount, "录制时间过短，未捕获到画面")
+        }
         vi?.markAsFinished()
         sysAI?.markAsFinished()
         micAI?.markAsFinished()
@@ -221,18 +230,55 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
         if ai.append(sb) { micAudioCount += 1 }
     }
 
+    // 读取 ScreenCaptureKit 帧状态：complete=有新画面，idle=画面静止未生成新帧
+    private func frameStatus(of sb: CMSampleBuffer) -> SCFrameStatus? {
+        guard let arr = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+              let d = arr.first,
+              let raw = d[SCStreamFrameInfo.status] as? Int else { return nil }
+        return SCFrameStatus(rawValue: raw)
+    }
+
     nonisolated func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
                             of type: SCStreamOutputType) {
         lock.lock()
         defer { lock.unlock() }
         guard let w = writer, w.status == .writing else { return }
-        if startTime == nil {
-            startTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-            w.startSession(atSourceTime: startTime!)
-        }
         if type == .screen {
-            if let vi = videoInput, vi.isReadyForMoreMediaData, vi.append(sampleBuffer) { videoCount += 1 }
+            let status = frameStatus(of: sampleBuffer)
+            if status == .idle {
+                // 画面静止时 SCK 不生成新帧（idle 帧无画面数据，直接送编码器会导致
+                // AVAssetWriter 失败并留下缺 moov 的半截文件）。
+                // 处理：用上一帧画面按当前 idle 帧的时间戳复填，保持视频时间轴连续。
+                guard let last = lastVideoBuffer, let vi = videoInput, vi.isReadyForMoreMediaData else { return }
+                if startTime == nil {
+                    startTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+                    w.startSession(atSourceTime: startTime!)
+                }
+                var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 60),
+                                                presentationTimeStamp: CMSampleBufferGetPresentationTimeStamp(sampleBuffer),
+                                                decodeTimeStamp: .invalid)
+                var copy: CMSampleBuffer?
+                guard CMSampleBufferCreateCopyWithNewTiming(allocator: nil, sampleBuffer: last,
+                                                            sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+                                                            sampleBufferOut: &copy) == noErr, let c = copy else { return }
+                if vi.append(c) { videoCount += 1 }
+                return
+            }
+            // 仅处理有新画面的帧（complete / started）；blank / suspended / stopped 跳过
+            guard status == .complete || status == .started else { return }
+            if startTime == nil {
+                startTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+                w.startSession(atSourceTime: startTime!)
+            }
+            if let vi = videoInput, vi.isReadyForMoreMediaData, vi.append(sampleBuffer) {
+                videoCount += 1
+                lastVideoBuffer = sampleBuffer
+            }
         } else if type == .audio {
+            if startTime == nil {
+                startTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+                w.startSession(atSourceTime: startTime!)
+            }
             if let ai = sysAudioInput, ai.isReadyForMoreMediaData, ai.append(sampleBuffer) { sysAudioCount += 1 }
         }
     }

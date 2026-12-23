@@ -38,6 +38,11 @@ macOS 原生录屏 + 系统内部声音 + 麦克风（ScreenCaptureKit + AVAudio
 - `Install ScreenRec.app/Contents/Info.plist` — 安装器配置
 - `ScreenRec.app/Contents/Info.plist` — 主 App 配置与版本号
 
+## 更新记录
+- **1.2.1 (build 4)**：修复手动停止后视频无法播放（文件缺 `moov`）。原因：屏幕静止时 ScreenCaptureKit 发送无画面的 `SCFrameStatusIdle` 帧，直接送入编码器导致 `AVAssetWriter` 收尾失败（-16122）。现跳过 idle/blank 帧，并用上一帧画面按 idle 帧时间戳复填，视频时间轴与画面保持连续；未捕获到任何画面时自动清理残缺文件并提示。
+- **1.2.0 (build 3)**：新图标；新增「仅系统音 / 系统音 + 麦克风」录音来源选择。
+- **1.1.0 (build 2)**：支持麦克风，重构为三轨架构。
+
 ## 注意
 1. 首次运行或重签名后需在「系统设置 → 隐私与安全性 → 屏幕与系统录音」和「麦克风」授权（ad-hoc 签名 cdhash 变化会使 TCC 授权失效）
 2. 安装器只拷贝已签名 App、不重签名，同一构建版本替换后授权可保留
