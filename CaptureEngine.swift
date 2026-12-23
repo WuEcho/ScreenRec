@@ -27,7 +27,8 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
     private let micFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48000,
                                           channels: 2, interleaved: false)!
 
-    func start(duration: TimeInterval?, to url: URL, onInterrupt: @escaping (String) -> Void) async throws {
+    func start(duration: TimeInterval?, to url: URL, captureMic: Bool = true,
+               onInterrupt: @escaping (String) -> Void) async throws {
         self.onInterrupt = onInterrupt
         let content = try await SCShareableContent.current
         guard let display = content.displays.first else {
@@ -76,10 +77,15 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
         guard w.canAdd(sysAI) else { throw NSError(domain: "ScreenRec", code: 3) }
         w.add(sysAI)
 
-        let micAI = AVAssetWriterInput(mediaType: .audio, outputSettings: aac)
-        micAI.expectsMediaDataInRealTime = true
-        guard w.canAdd(micAI) else { throw NSError(domain: "ScreenRec", code: 4) }
-        w.add(micAI)
+        // 仅系统音模式不创建麦克风轨道、不启动麦克风采集
+        var micAI: AVAssetWriterInput?
+        if captureMic {
+            let m = AVAssetWriterInput(mediaType: .audio, outputSettings: aac)
+            m.expectsMediaDataInRealTime = true
+            guard w.canAdd(m) else { throw NSError(domain: "ScreenRec", code: 4) }
+            w.add(m)
+            micAI = m
+        }
 
         lock.lock()
         self.stream = st
@@ -100,19 +106,21 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
         try await st.startCapture()
         w.startWriting()
 
-        // 麦克风采集（失败则降级为仅系统音）
-        let engine = AVAudioEngine()
-        let input = engine.inputNode
-        input.installTap(onBus: 0, bufferSize: 4096, format: micFormat) { [weak self] pcm, _ in
-            self?.handleMic(pcm)
-        }
-        do {
-            engine.prepare()
-            try engine.start()
-            lock.lock(); self.audioEngine = engine; self.micAvailable = true; lock.unlock()
-        } catch {
-            input.removeTap(onBus: 0)
-            fputs("MIC_UNAVAILABLE: \(error)\n", stderr)
+        // 麦克风采集（仅系统音模式跳过；开启时失败则降级为仅系统音）
+        if captureMic {
+            let engine = AVAudioEngine()
+            let input = engine.inputNode
+            input.installTap(onBus: 0, bufferSize: 4096, format: micFormat) { [weak self] pcm, _ in
+                self?.handleMic(pcm)
+            }
+            do {
+                engine.prepare()
+                try engine.start()
+                lock.lock(); self.audioEngine = engine; self.micAvailable = true; lock.unlock()
+            } catch {
+                input.removeTap(onBus: 0)
+                fputs("MIC_UNAVAILABLE: \(error)\n", stderr)
+            }
         }
 
         if let duration = duration {
@@ -155,7 +163,9 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate {
             if w.status == .completed {
                 return (w.outputURL, vCount, sCount, mCount, nil)
             }
-            return (nil, vCount, sCount, mCount, w.error?.localizedDescription ?? "未知错误")
+            let e = w.error as NSError?
+            let detail = e.map { "\($0.localizedDescription) [\($0.domain) \($0.code)] \($0.userInfo)" } ?? "未知错误"
+            return (nil, vCount, sCount, mCount, detail)
         }
         return (nil, vCount, sCount, mCount, "无写入器")
     }

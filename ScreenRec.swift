@@ -9,11 +9,18 @@ final class RecorderModel: ObservableObject {
     @Published var status = "就绪 · 系统音 + 麦克风"
     @Published var lastFile: URL?
     @Published var durationIndex = 0
+    @Published var captureMic: Bool = (UserDefaults.standard.object(forKey: "captureMic") as? Bool) ?? true {
+        didSet { UserDefaults.standard.set(captureMic, forKey: "captureMic") }
+    }
     @Published var saveDir: URL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first!
 
     private let engine = CaptureEngine()
     private let durations: [TimeInterval?] = [nil, 10, 30, 60]
     private var recordStart: Date?
+
+    init() {
+        status = captureMic ? "就绪 · 系统音 + 麦克风" : "就绪 · 仅系统音"
+    }
 
     func chooseSaveDirectory() {
         let panel = NSOpenPanel()
@@ -37,12 +44,12 @@ final class RecorderModel: ObservableObject {
         let url = saveDir.appendingPathComponent("录屏_\(fmt.string(from: Date())).mov")
         recordStart = Date()
         do {
-            try await engine.start(duration: durations[durationIndex], to: url) { [weak self] msg in
+            try await engine.start(duration: durations[durationIndex], to: url, captureMic: captureMic) { [weak self] msg in
                 self?.status = "录制中断：\(msg)"
                 self?.isRecording = false
             }
             isRecording = true
-            status = "录制中 · 画面 + 系统音 + 麦克风"
+            status = captureMic ? "录制中 · 画面 + 系统音 + 麦克风" : "录制中 · 画面 + 系统音"
         } catch {
             isRecording = false
             status = "启动失败：\(error.localizedDescription)"
@@ -59,8 +66,13 @@ final class RecorderModel: ObservableObject {
             status = "保存失败：\(err)"
         } else if let file = result.url {
             lastFile = file
-            status = String(format: "已保存 · %.1f 秒 · 视频 %d 帧 / 系统音 %d / 麦克风 %d",
-                            elapsed, result.video, result.sysAudio, result.micAudio)
+            if captureMic {
+                status = String(format: "已保存 · %.1f 秒 · 视频 %d 帧 / 系统音 %d / 麦克风 %d",
+                                elapsed, result.video, result.sysAudio, result.micAudio)
+            } else {
+                status = String(format: "已保存 · %.1f 秒 · 视频 %d 帧 / 系统音 %d",
+                                elapsed, result.video, result.sysAudio)
+            }
         }
     }
 }
@@ -111,6 +123,16 @@ struct ContentView: View {
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
 
             VStack(alignment: .leading, spacing: 6) {
+                Text("录音来源").font(.caption).foregroundStyle(.secondary)
+                Picker("", selection: $model.captureMic) {
+                    Text("系统音 + 麦克风").tag(true)
+                    Text("仅系统音").tag(false)
+                }
+                .pickerStyle(.segmented)
+                .disabled(model.isRecording)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
                 Text("录制时长").font(.caption).foregroundStyle(.secondary)
                 Picker("", selection: $model.durationIndex) {
                     Text("手动").tag(0)
@@ -154,7 +176,7 @@ struct ContentView: View {
                 }
             }
 
-            Text("系统音与麦克风分轨写入，无需虚拟声卡或驱动。录制结束请点「停止录制」正常收尾。")
+            Text("系统音与麦克风分轨写入（可选仅录系统音），无需虚拟声卡或驱动。录制结束请点「停止录制」正常收尾。")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }
@@ -171,6 +193,6 @@ struct ScreenRecApp: App {
             ContentView()
         }
         .windowResizability(.contentSize)
-        .defaultSize(width: 340, height: 380)
+        .defaultSize(width: 340, height: 460)
     }
 }
